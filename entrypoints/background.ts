@@ -1,3 +1,11 @@
 export default defineBackground(() => {
-  console.log('Hello background!', { id: browser.runtime.id });
+  browser.action.onClicked.addListener(async (tab) => {
+    if (tab.id) {
+      try {
+        await browser.tabs.sendMessage(tab.id, { type: 'TRIGGER_AUTOFILL' });
+      } catch (err) {
+        console.error('Failed to send message to content script:', err);
+      }
+    }
+  });
 });
