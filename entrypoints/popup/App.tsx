@@ -1,34 +1,44 @@
-import { useState } from 'react';
-import reactLogo from '@/assets/react.svg';
-import wxtLogo from '/wxt.svg';
+import React from 'react';
 import './App.css';
 
 function App() {
-  const [count, setCount] = useState(0);
+  const handleAutofill = async () => {
+    try {
+      const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+      const activeTab = tabs[0];
+
+      if (activeTab?.id) {
+        await browser.tabs.sendMessage(activeTab.id, { type: 'TRIGGER_AUTOFILL' });
+        // Close popup after triggering for that "lightning fast" feel
+        window.close();
+      }
+    } catch (err) {
+      console.error('Failed to trigger autofill:', err);
+    }
+  };
+
+  const openOptions = () => {
+    browser.runtime.openOptionsPage();
+  };
 
   return (
-    <>
-      <div>
-        <a href="https://wxt.dev" target="_blank">
-          <img src={wxtLogo} className="logo" alt="WXT logo" />
+    <div className="popup-container">
+      <header>
+        <img src="/wxt.svg" alt="Logo" className="logo-small" />
+        <h2>Lightning Autofill</h2>
+      </header>
+
+      <button className="autofill-btn" onClick={handleAutofill}>
+        <span>⚡</span> Autofill Fields
+      </button>
+
+      <footer>
+        <a href="#" onClick={openOptions} className="settings-link">
+          <span>⚙️</span> Options
         </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <h1>WXT + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the WXT and React logos to learn more
-      </p>
-    </>
+        <span className="status-text">v1.0.0</span>
+      </footer>
+    </div>
   );
 }
 

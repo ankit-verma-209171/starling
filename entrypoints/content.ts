@@ -2,6 +2,7 @@ import { getMappings } from '@/utils/storage';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
+  allFrames: true,
   main() {
     browser.runtime.onMessage.addListener(async (message) => {
       if (message.type === 'TRIGGER_AUTOFILL') {
