@@ -2,7 +2,6 @@ import { getMappings } from '@/utils/storage';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
-  allFrames: true,
   main() {
     browser.runtime.onMessage.addListener(async (message) => {
       if (message.type === 'TRIGGER_AUTOFILL') {
@@ -16,13 +15,13 @@ async function autofillForm() {
   const mappings = await getMappings();
   if (mappings.length === 0) return;
 
-  const inputs = document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), textarea, select');
+  const inputs = document.querySelectorAll('input, textarea, select');
 
   inputs.forEach((input) => {
     const htmlInput = input as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
-    // Skip if already filled or disabled
-    if (htmlInput.disabled || htmlInput.readOnly) return;
+    // Skip if already filled, disabled, or sensitive
+    if (shouldSkip(htmlInput) || isAlreadyFilled(htmlInput)) return;
 
     for (const mapping of mappings) {
       if (isMatch(htmlInput, mapping.key)) {
@@ -75,4 +74,53 @@ function isMatch(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEle
   }
 
   return false;
+}
+
+function shouldSkip(
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+): boolean {
+  if (element.disabled || element.readOnly) return true;
+
+  if (element instanceof HTMLInputElement) {
+    const type = element.type?.toLowerCase();
+    const blockedTypes = new Set([
+      'hidden',
+      'submit',
+      'button',
+      'password',
+      'file',
+      'checkbox',
+      'radio',
+      'image',
+      'reset',
+    ]);
+    if (type && blockedTypes.has(type)) return true;
+
+    const autocomplete = element.getAttribute('autocomplete')?.toLowerCase() ?? '';
+    const blockedAutocomplete = [
+      'current-password',
+      'new-password',
+      'one-time-code',
+      'otp',
+      'cc-number',
+      'cc-csc',
+      'cc-exp',
+      'cc-exp-month',
+      'cc-exp-year',
+      'cc-name',
+    ];
+    if (blockedAutocomplete.some((token) => autocomplete.includes(token))) return true;
+  }
+
+  return false;
+}
+
+function isAlreadyFilled(
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+): boolean {
+  if (element instanceof HTMLSelectElement) {
+    return element.value !== '';
+  }
+
+  return element.value.trim() !== '';
 }
