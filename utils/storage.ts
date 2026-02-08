@@ -6,6 +6,11 @@ export interface FieldMapping {
     value: string;
 }
 
+export interface LlmSettings {
+    enabled: boolean;
+    modelReady: boolean;
+}
+
 export const mappingsStorage = storage.defineItem<FieldMapping[]>(
     'local:mappings',
     {
@@ -13,8 +18,26 @@ export const mappingsStorage = storage.defineItem<FieldMapping[]>(
     },
 );
 
+export const llmSettingsStorage = storage.defineItem<LlmSettings>(
+    'local:llm-settings',
+    {
+        defaultValue: {
+            enabled: false,
+            modelReady: false,
+        },
+    },
+);
+
 export async function getMappings(): Promise<FieldMapping[]> {
     return (await mappingsStorage.getValue()) || [];
+}
+
+export async function getLlmSettings(): Promise<LlmSettings> {
+    return (await llmSettingsStorage.getValue()) || { enabled: false, modelReady: false };
+}
+
+export async function setLlmSettings(settings: LlmSettings): Promise<void> {
+    await llmSettingsStorage.setValue(settings);
 }
 
 export async function saveMapping(key: string, value: string): Promise<void> {

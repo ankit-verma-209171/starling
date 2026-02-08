@@ -5,5 +5,6 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
     permissions: ['storage'],
+    host_permissions: ['https://huggingface.co/*', 'https://cdn.jsdelivr.net/*'],
   },
 });

@@ -1,4 +1,5 @@
-import { getMappings } from '@/utils/storage';
+import { getMappings, getLlmSettings } from '@/utils/storage';
+import { cosineSimilarity, embedTexts } from '@/utils/llm';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -16,6 +17,7 @@ async function autofillForm() {
   if (mappings.length === 0) return;
 
   const inputs = document.querySelectorAll('input, textarea, select');
+  const matchedMappingIds = new Set<string>();
 
   inputs.forEach((input) => {
     const htmlInput = input as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -29,10 +31,23 @@ async function autofillForm() {
         // Dispatch events to notify the site of the change
         htmlInput.dispatchEvent(new Event('input', { bubbles: true }));
         htmlInput.dispatchEvent(new Event('change', { bubbles: true }));
+        matchedMappingIds.add(mapping.id);
         break;
       }
     }
   });
+
+  const unmatchedMappings = mappings.filter((mapping) => !matchedMappingIds.has(mapping.id));
+  if (unmatchedMappings.length === 0) return;
+
+  const llmSettings = await getLlmSettings();
+  if (!llmSettings.enabled || !llmSettings.modelReady) return;
+
+  try {
+    await llmAutofill(unmatchedMappings, inputs);
+  } catch (err) {
+    console.error('LLM autofill failed:', err);
+  }
 }
 
 function isMatch(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, key: string): boolean {
@@ -74,6 +89,88 @@ function isMatch(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEle
   }
 
   return false;
+}
+
+async function llmAutofill(
+  mappings: { key: string; value: string }[],
+  inputs: NodeListOf<Element>
+): Promise<void> {
+  const candidateFields: (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[] = [];
+  const candidateTexts: string[] = [];
+
+  inputs.forEach((input) => {
+    const htmlInput = input as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+    if (shouldSkip(htmlInput) || isAlreadyFilled(htmlInput)) return;
+    const text = getFieldText(htmlInput);
+    if (!text) return;
+    candidateFields.push(htmlInput);
+    candidateTexts.push(text);
+  });
+
+  if (candidateFields.length === 0) return;
+
+  const maxCandidates = 200;
+  const fields = candidateFields.slice(0, maxCandidates);
+  const texts = candidateTexts.slice(0, maxCandidates);
+
+  const mappingTexts = mappings.map((m) => m.key);
+  const [fieldEmbeddings, mappingEmbeddings] = await Promise.all([
+    embedTexts(texts),
+    embedTexts(mappingTexts),
+  ]);
+
+  const similarityThreshold = 0.65;
+
+  mappings.forEach((mapping, mappingIndex) => {
+    let bestScore = 0;
+    let bestIndex = -1;
+    const mappingEmbedding = mappingEmbeddings[mappingIndex];
+    if (!mappingEmbedding) return;
+
+    for (let i = 0; i < fieldEmbeddings.length; i += 1) {
+      const score = cosineSimilarity(mappingEmbedding, fieldEmbeddings[i]);
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = i;
+      }
+    }
+
+    if (bestIndex >= 0 && bestScore >= similarityThreshold) {
+      const target = fields[bestIndex];
+      if (shouldSkip(target) || isAlreadyFilled(target)) return;
+      target.value = mapping.value;
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+}
+
+function getFieldText(
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+): string {
+  const parts = [
+    element.name,
+    element.id,
+    element.placeholder,
+    element.getAttribute('aria-label'),
+    element.getAttribute('autocomplete'),
+  ].filter(Boolean) as string[];
+
+  const labels = document.querySelectorAll(`label[for="${element.id}"]`);
+  labels.forEach((label) => {
+    if (label.textContent) parts.push(label.textContent);
+  });
+
+  let parent = element.parentElement;
+  while (parent) {
+    if (parent.tagName === 'LABEL' && parent.textContent) {
+      parts.push(parent.textContent);
+      break;
+    }
+    parent = parent.parentElement;
+  }
+
+  return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 function shouldSkip(

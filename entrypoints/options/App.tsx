@@ -1,19 +1,41 @@
 import React, { useEffect, useState } from 'react';
-import { getMappings, saveMapping, removeMapping, updateMapping, FieldMapping } from '@/utils/storage';
+import {
+    getMappings,
+    saveMapping,
+    removeMapping,
+    updateMapping,
+    FieldMapping,
+    getLlmSettings,
+    setLlmSettings,
+    LlmSettings,
+} from '@/utils/storage';
+import { ensureEmbedder } from '@/utils/llm';
 import './App.css';
 
 function App() {
     const [mappings, setMappings] = useState<FieldMapping[]>([]);
     const [newKey, setNewKey] = useState('');
     const [newValue, setNewValue] = useState('');
+    const [llmSettings, setLocalLlmSettings] = useState<LlmSettings>({
+        enabled: false,
+        modelReady: false,
+    });
+    const [llmStatus, setLlmStatus] = useState<'idle' | 'downloading' | 'ready' | 'error'>('idle');
 
     useEffect(() => {
         loadMappings();
+        loadLlmSettings();
     }, []);
 
     const loadMappings = async () => {
         const data = await getMappings();
         setMappings(data);
+    };
+
+    const loadLlmSettings = async () => {
+        const settings = await getLlmSettings();
+        setLocalLlmSettings(settings);
+        setLlmStatus(settings.modelReady ? 'ready' : 'idle');
     };
 
     const handleAdd = async (e: React.FormEvent) => {
@@ -33,6 +55,26 @@ function App() {
     const handleUpdate = async (id: string, key: string, value: string) => {
         await updateMapping(id, key, value);
         loadMappings();
+    };
+
+    const toggleLlmEnabled = async (enabled: boolean) => {
+        const next = { ...llmSettings, enabled };
+        setLocalLlmSettings(next);
+        await setLlmSettings(next);
+    };
+
+    const handleDownloadModel = async () => {
+        try {
+            setLlmStatus('downloading');
+            await ensureEmbedder();
+            const next = { ...llmSettings, modelReady: true };
+            setLocalLlmSettings(next);
+            await setLlmSettings(next);
+            setLlmStatus('ready');
+        } catch (err) {
+            console.error('LLM model download failed:', err);
+            setLlmStatus('error');
+        }
     };
 
     return (
@@ -89,6 +131,31 @@ function App() {
                         </div>
                     ))
                 )}
+            </section>
+
+            <section className="card" style={{ marginTop: '2rem' }}>
+                <h2 style={{ marginBottom: '0.75rem' }}>LLM Autofill Fallback</h2>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input
+                        type="checkbox"
+                        checked={llmSettings.enabled}
+                        onChange={(e) => toggleLlmEnabled(e.target.checked)}
+                    />
+                    Enable local LLM fallback (runs only for unmatched mappings)
+                </label>
+                <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={handleDownloadModel}
+                        disabled={llmStatus === 'downloading' || llmSettings.modelReady}
+                    >
+                        {llmSettings.modelReady ? 'Model Ready' : llmStatus === 'downloading' ? 'Downloading…' : 'Download Model'}
+                    </button>
+                    <span style={{ color: 'var(--text-muted)' }}>
+                        {llmStatus === 'error' ? 'Download failed. Check console and retry.' : llmSettings.modelReady ? 'Cached on this browser.' : 'Manual download required.'}
+                    </span>
+                </div>
             </section>
         </div>
     );
